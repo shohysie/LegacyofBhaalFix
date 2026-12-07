@@ -1,7 +1,7 @@
 BACKUP ~LegacyofBhaalFix/backup~
 AUTHOR ~shohy@126.com~
 
-VERSION ~v0.6~
+VERSION ~v0.8~
 AUTO_EVAL_STRINGS
 
 README ~%MOD_FOLDER%/README.%LANGUAGE%.txt~
@@ -36,9 +36,9 @@ ACTION_IF FILE_EXISTS_IN_GAME ~CAMPAIGN.2DA~ BEGIN
 		PATCH_IF camprowmax > 1 BEGIN
 			FOR (camprows = 1 ; camprows < camprowmax ; ++camprows) BEGIN
 				READ_2DA_ENTRY camprows 1 10 campscript	//WORLDSCRIPT名称
-				PATCH_IF NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%campscript%~) BEGIN
+				PATCH_IF NOT RESOURCE_CONTAINS ~SY#LOBfl.2da~ ~%campscript%~ BEGIN
 					INNER_ACTION BEGIN
-						APPEND ~SY#LOBfl.2da~ ~%campscript%~ UNLESS ~^%campscript%$~
+						APPEND ~SY#LOBfl.2da~ ~%campscript%~ UNLESS ~\b%campscript%\b~	//如果有一模一样的就不加入列表
 					END
 				END
 			END
@@ -47,19 +47,20 @@ ACTION_IF FILE_EXISTS_IN_GAME ~CAMPAIGN.2DA~ BEGIN
 END
 
 //地图脚本放入排除列表
-COPY_EXISTING_REGEXP GLOB ~.*\.are~ ~override~
+COPY_EXISTING_REGEXP GLOB ~.*\.are$~ ~override~
 	READ_ASCII 0x94 areabcs
 	PATCH_IF (FILE_EXISTS_IN_GAME ~%areabcs%.bcs~) BEGIN
-		PATCH_IF NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%areabcs%~) BEGIN
+		PATCH_IF NOT RESOURCE_CONTAINS ~SY#LOBfl.2da~ ~%areabcs%~ BEGIN
 			INNER_ACTION BEGIN
-				APPEND ~SY#LOBfl.2da~ ~%areabcs%~ UNLESS ~^%areabcs%$~
+				APPEND ~SY#LOBfl.2da~ ~%areabcs%~ UNLESS ~\b%areabcs%\b~	//如果有一模一样的就不加入列表
 			END
 		END
 	END
 BUT_ONLY
 
-//生物有不随难度变化标记，或者读取生物对话有JoinParty()，则生物放入队友列表，并读取该生物所有脚本放入排除列表
-COPY_EXISTING_REGEXP GLOB ~.*\.cre~ ~override~
+//生物有不随难度变化标记，或者读取生物对话有JoinParty()，或者读取生物脚本有InParty(Myself)，则生物为队友，把该生物所有脚本放入排除列表
+COPY_EXISTING_REGEXP GLOB ~.*\.cre$~ ~override~
+	SET partymemberfound = 0
 	READ_BYTE 0x12 creflag3
 	READ_ASCII 0x2cc credialog
 	READ_ASCII 0x248 scoverride
@@ -68,120 +69,76 @@ COPY_EXISTING_REGEXP GLOB ~.*\.cre~ ~override~
 	READ_ASCII 0x260 scgeneral
 	READ_ASCII 0x268 scdefault
 	PATCH_IF FILE_EXISTS_IN_GAME ~%credialog%.dlg~ BEGIN
-		PATCH_IF ((creflag3 & 0b01000000) = 0b01000000) OR (FILE_CONTAINS_EVALUATED (~%credialog%.dlg~ ~JoinParty()~)) BEGIN
-			INNER_ACTION BEGIN
-				APPEND ~SY#LOBfp.2da~ ~%SOURCE_RES%~ UNLESS ~^%SOURCE_RES%$~
-			END
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%scoverride%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scoverride%~)) BEGIN
-				INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scoverride%~ END
-			END
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%scclass%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scclass%~)) BEGIN
-				INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scclass%~ END
-			END
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%scrace%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scrace%~)) BEGIN
-				INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scrace%~ END
-			END
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scgeneral%~)) BEGIN
-				INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scgeneral%~ END
-			END
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%scdefault%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scdefault%~)) BEGIN
-				INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scdefault%~ END
-			END
+		PATCH_IF ((creflag3 & 0b01000000) = 0b01000000) OR (RESOURCE_CONTAINS ~%credialog%.dlg~ ~JoinParty()~) BEGIN
+			SET partymemberfound = 1
 		END
 	END
-BUT_ONLY
-
-//标记战斗相关脚本
-COPY_EXISTING_REGEXP GLOB ~.*\.bcs~ ~override~
-	PATCH_IF NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%SOURCE_RES%~) BEGIN
-		DECOMPILE_AND_PATCH BEGIN
-			//可能是生物战斗脚本，标记
-			REPLACE_TEXTUALLY ~!Allegiance(Myself,ENEMY)~ ~!Allegiance囧(Myself,ENEMY)~
-			REPLACE_TEXTUALLY ~Allegiance(Myself,ENEMY)~ ~Allegiance(Myself,ENEMY)
-			!GlobalGT("LOBfin#1","LOCALS",0)~
-			REPLACE_TEXTUALLY ~!Allegiance囧(Myself,ENEMY)~ ~!Allegiance(Myself,ENEMY)~
-
-			REPLACE_TEXTUALLY ~,Enemy()~ ~,Enemy(囧)~
-			REPLACE_TEXTUALLY ~Enemy()~ ~Enemy()
-			SetGlobal("LOBfin#2","LOCALS",0)~
-			REPLACE_TEXTUALLY ~,Enemy(囧)~ ~,Enemy()~
-
-			REPLACE_TEXTUALLY ~GroupAttack(~ ~GroupAttack囧(~
-			REPLACE_TEXTUALLY ~,Attack(~ ~,Attack囧(~
-			REPLACE_TEXTUALLY ~Attack(~ ~SetGlobal("LOBfin#3","LOCALS",0)
-			Attack(~
-			REPLACE_TEXTUALLY ~GroupAttack囧(~ ~GroupAttack(~
-			REPLACE_TEXTUALLY ~,Attack囧(~ ~,Attack(~
-
-			REPLACE_TEXTUALLY ~,AttackOneRound(~ ~,AttackOneRound囧(~
-			REPLACE_TEXTUALLY ~AttackOneRound(~ ~SetGlobal("LOBfin#4","LOCALS",0)
-			AttackOneRound(~
-			REPLACE_TEXTUALLY ~,AttackOneRound囧(~ ~,AttackOneRound(~
-
-			REPLACE_TEXTUALLY ~,AttackReevaluate(~ ~,AttackReevaluate囧(~
-			REPLACE_TEXTUALLY ~AttackReevaluate(~ ~SetGlobal("LOBfin#5","LOCALS",0)
-			AttackReevaluate(~
-			REPLACE_TEXTUALLY ~,AttackReevaluate囧(~ ~,AttackReevaluate(~
-
-			REPLACE_TEXTUALLY ~,AttackNoSound(~ ~,AttackNoSound囧(~
-			REPLACE_TEXTUALLY ~AttackNoSound(~ ~SetGlobal("LOBfin#6","LOCALS",0)
-			AttackNoSound(~
-			REPLACE_TEXTUALLY ~,AttackNoSound囧(~ ~,AttackNoSound(~
-			//是CutScene，标记待放入排除列表，之后需要还原
-			REPLACE_TEXTUALLY ~CutSceneId(~ ~CutSceneId("LOBfie#7")
-			CutSceneId(~
-			//InParty(Myself)是队友，标记，需要读生物脚本放入排除列表，之后还需要还原
-			REPLACE_TEXTUALLY ~InParty(Myself)~ ~InParty(Myself)
-			!GlobalGT("LOBfie#8","LOCALS",0)~
+	PATCH_IF partymemberfound == 0 BEGIN
+//InParty(Myself)	16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scoverride%.bcs~ BEGIN
+			PATCH_IF RESOURCE_CONTAINS ~%scoverride%.bcs~ ~16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~ BEGIN SET partymemberfound = 1 END
+		END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scclass%.bcs~ BEGIN
+			PATCH_IF RESOURCE_CONTAINS ~%scclass%.bcs~ ~16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~ BEGIN SET partymemberfound = 1 END
+		END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scrace%.bcs~ BEGIN
+			PATCH_IF RESOURCE_CONTAINS ~%scrace%.bcs~ ~16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~ BEGIN SET partymemberfound = 1 END
+		END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~ BEGIN
+			PATCH_IF RESOURCE_CONTAINS ~%scgeneral%.bcs~ ~16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~ BEGIN SET partymemberfound = 1 END
+		END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scdefault%.bcs~ BEGIN
+			PATCH_IF RESOURCE_CONTAINS ~%scdefault.bcs~ ~16451 0 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~ BEGIN SET partymemberfound = 1 END
 		END
 	END
-BUT_ONLY
-
-//找到被标记的InParty(Myself)队友，生物放入队友列表，并读取生物所有脚本放入排除列表
-COPY_EXISTING_REGEXP GLOB ~.*\.cre~ ~override~
-	SET credone = 0
-	READ_ASCII 0x248 scoverride
-	READ_ASCII 0x250 scclass
-	READ_ASCII 0x258 scrace
-	READ_ASCII 0x260 scgeneral
-	READ_ASCII 0x268 scdefault
-	//有LOBfie#8标记的是队友
-	PATCH_IF FILE_EXISTS_IN_GAME ~%scoverride%.bcs~ BEGIN
-		PATCH_IF FILE_CONTAINS_EVALUATED (~%scoverride%.bcs~ ~LOBfie#8~) BEGIN SET credone = 1 END
-	END
-	PATCH_IF FILE_EXISTS_IN_GAME ~%scclass%.bcs~ BEGIN
-		PATCH_IF FILE_CONTAINS_EVALUATED (~%scclass%.bcs~ ~LOBfie#8~) BEGIN SET credone = 1 END
-	END
-	PATCH_IF FILE_EXISTS_IN_GAME ~%scrace%.bcs~ BEGIN
-		PATCH_IF FILE_CONTAINS_EVALUATED (~%scrace%.bcs~ ~LOBfie#8~) BEGIN SET credone = 1 END
-	END
-	PATCH_IF FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~ BEGIN
-		PATCH_IF FILE_CONTAINS_EVALUATED (~%scgeneral%.bcs~ ~LOBfie#8~) BEGIN SET credone = 1 END
-	END
-	PATCH_IF FILE_EXISTS_IN_GAME ~%scdefault%.bcs~ BEGIN
-		PATCH_IF FILE_CONTAINS_EVALUATED (~%scdefault.bcs~ ~LOBfie#8~) BEGIN SET credone = 1 END
-	END
-	PATCH_IF credone == 1 BEGIN
+	PATCH_IF partymemberfound == 1 BEGIN
 		INNER_ACTION BEGIN
-			APPEND ~SY#LOBfp.2da~ ~%SOURCE_RES%~ UNLESS ~^%SOURCE_RES%$~
+			APPEND ~SY#LOBfp.2da~ ~%SOURCE_RES%~ UNLESS ~\b%SOURCE_RES%\b~	//加入队友列表
 		END
-		PATCH_IF (FILE_EXISTS_IN_GAME ~%scoverride%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scoverride%~)) BEGIN
-			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scoverride%~ END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scoverride%.bcs~ BEGIN
+			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scoverride%~ UNLESS ~\b%scoverride%\b~ END
 		END
-		PATCH_IF (FILE_EXISTS_IN_GAME ~%scclass%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scclass%~)) BEGIN
-			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scclass%~ END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scclass%.bcs~ BEGIN
+			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scclass%~ UNLESS ~\b%scclass%\b~ END
 		END
-		PATCH_IF (FILE_EXISTS_IN_GAME ~%scrace%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scrace%~)) BEGIN
-			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scrace%~ END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scrace%.bcs~ BEGIN
+			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scrace%~ UNLESS ~\b%scrace%\b~ END
 		END
-		PATCH_IF (FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scgeneral%~)) BEGIN
-			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scgeneral%~ END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~ BEGIN
+			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scgeneral%~ UNLESS ~\b%scgeneral%\b~ END
 		END
-		PATCH_IF (FILE_EXISTS_IN_GAME ~%scdefault%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%scdefault%~)) BEGIN
-			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scdefault%~ END
+		PATCH_IF FILE_EXISTS_IN_GAME ~%scdefault%.bcs~ BEGIN
+			INNER_ACTION BEGIN APPEND ~SY#LOBfl.2da~ ~%scdefault%~ UNLESS ~\b%scdefault%\b~ END
+		END
+	END	
+BUT_ONLY
+
+//遍历所有脚本，战斗脚本放入LOBfixArray数组，CutScene放入排除列表
+COPY_EXISTING_REGEXP GLOB ~.*\.bcs$~ ~override~
+	PATCH_IF NOT ( (RESOURCE_CONTAINS ~SY#LOBfl.2da~ ~%SOURCE_RES%~)||(RESOURCE_CONTAINS ~PARTYAI.2da~ ~%SOURCE_RES%~) ) THEN BEGIN	//PARTYAI.2DA（队友入队后AI）也是排除列表
+//16395 255 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB	Allegiance(Myself,ENEMY)
+//16395 200 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB	Allegiance(Myself,EVILCUTOFF)
+//10OB	Enemy()
+//3OB 94OB 98OB 134OB	Attack()
+		PATCH_IF (RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~16395 \(200\|255\) 0 0 0 "" "" OB[%LNL%%MNL%%WNL%]0 0 0 0 0 0 0 1 0 0 0 0 ""OB~)||(RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^10OB$~)||(RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^3OB$~)||(RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^94OB$~)||(RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^98OB$~)||(RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^134OB$~) THEN BEGIN
+			DEFINE_ASSOCIATIVE_ARRAY LOBfixArray BEGIN "%SOURCE_RES%" => 0 END
+		END
+		PATCH_IF RESOURCE_CONTAINS ~%SOURCE_FILE%~ ~^127OB$~ THEN BEGIN
+			INNER_ACTION BEGIN
+				APPEND ~SY#LOBfl.2da~ ~%SOURCE_RES%~ UNLESS ~\b%SOURCE_RES%\b~	//是CutScene，放入排除列表
+			END
 		END
 	END
 BUT_ONLY
+
+//遍历战斗脚本进行修改
+ACTION_PHP_EACH LOBfixArray AS bcsfile => foo BEGIN
+	ACTION_IF NOT RESOURCE_CONTAINS ~SY#LOBfl.2da~ ~%bcsfile%~ BEGIN	//不在排除列表
+		ACTION_IF NOT (RESOURCE_CONTAINS ~%bcsfile%.bcs~ ~SY#LOBfixed~) BEGIN	//没有处理过
+			EXTEND_TOP ~%bcsfile%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~
+		END
+	END
+END
 
 //给队友cre统一添加免疫	
 COPY_EXISTING ~SY#LOBfp.2da~ ~override~
@@ -195,146 +152,6 @@ COPY_EXISTING ~SY#LOBfp.2da~ ~override~
 		END
 BUT_ONLY
 
-//将标记过的脚本放入待添加列表，排除CutScene和队友入队后AI
-COPY_EXISTING_REGEXP GLOB ~.*\.bcs~ ~override~
-	//有标记LOBfie#7，是CutScene，先放入排除列表。如果在PARTYAI.2DA（队友入队后AI）里也放入排除列表
-	PATCH_IF FILE_CONTAINS_EVALUATED (~%SOURCE_RES%.bcs~ ~LOBfie#7~) OR FILE_CONTAINS_EVALUATED (~PARTYAI.2DA~ ~%SOURCE_RES%~) BEGIN
-		INNER_ACTION BEGIN
-			APPEND ~SY#LOBfl.2da~ ~%SOURCE_RES%~ UNLESS ~^%SOURCE_RES%$~
-		END
-	END
-	PATCH_IF FILE_CONTAINS_EVALUATED (~%SOURCE_RES%.bcs~ ~LOBfin#~) BEGIN	//找到被标记的生物战斗脚本，列入LOBfixArray数组
-		DEFINE_ASSOCIATIVE_ARRAY LOBfixArray BEGIN "%SOURCE_RES%" => 0 END
-	END
-BUT_ONLY
-
-//遍历生物战斗脚本，修改并移除标记
-ACTION_PHP_EACH LOBfixArray AS bcsfile => foo BEGIN
-	//在待添加列表且不在排除列表（排除CutScene和队友脚本），正式添加
-	ACTION_IF NOT FILE_CONTAINS_EVALUATED (~SY#LOBfl.2da~ ~%bcsfile%~) BEGIN
-		ACTION_IF NOT (FILE_CONTAINS_EVALUATED (~%bcsfile%.bcs~ ~SY#LOBfixed~)) BEGIN
-			EXTEND_TOP ~%bcsfile%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~
-		END
-	END
-END
-
-//待添加列表全部移除标记，包括CutScene和InParty(Myself)队友
-COPY_EXISTING_REGEXP GLOB ~.*\.bcs~ ~override~
-	PATCH_IF (FILE_CONTAINS_EVALUATED (~%SOURCE_RES%.bcs~ ~LOBfie#~)) OR (FILE_CONTAINS_EVALUATED (~%SOURCE_RES%.bcs~ ~LOBfin#~)) BEGIN
-		DECOMPILE_AND_PATCH BEGIN
-			REPLACE_TEXTUALLY ~!GlobalGT("LOBfin#1","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~SetGlobal("LOBfin#2","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~SetGlobal("LOBfin#3","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~SetGlobal("LOBfin#4","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~SetGlobal("LOBfin#5","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~SetGlobal("LOBfin#6","LOCALS",0)~ ~~
-			REPLACE_TEXTUALLY ~CutSceneId("LOBfie#7")~ ~~
-			REPLACE_TEXTUALLY ~!GlobalGT("LOBfie#8","LOCALS",0)~ ~~
-		END
-	END
-BUT_ONLY
-/*
-//有没有漏网之鱼？
-//遍历队友以外所有生物，遍历其5个脚本，没动过就要添加
-COPY_EXISTING_REGEXP GLOB ~.*\.cre~ ~override~
-	PATCH_IF NOT FILE_CONTAINS_EVALUATED (~SY#LOBfp.2da~ ~%SOURCE_RES%~) BEGIN
-		//SPRINT crename ~%SOURCE_RES%~
-		SET credone = 0
-		READ_ASCII 0x248 scoverride
-		READ_ASCII 0x250 scclass
-		READ_ASCII 0x258 scrace
-		READ_ASCII 0x260 scgeneral
-		READ_ASCII 0x268 scdefault
-		//脚本名STRING_CONTAINS_REGEXP "[a-zA-Z0-9]"是1，表示脚本不包含正常字符，加上NOT才是正常字符。再NOT STRING_EQUAL_CASE ~none~表示脚本存在
-		PATCH_IF FILE_EXISTS_IN_GAME ~%scoverride%.bcs~ BEGIN
-			PATCH_IF FILE_CONTAINS_EVALUATED (~%scoverride%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-		END
-		PATCH_IF FILE_EXISTS_IN_GAME ~%scclass%.bcs~ BEGIN
-			PATCH_IF FILE_CONTAINS_EVALUATED (~%scclass%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-		END
-		PATCH_IF FILE_EXISTS_IN_GAME ~%scrace%.bcs~ BEGIN
-			PATCH_IF FILE_CONTAINS_EVALUATED (~%scrace%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-		END
-		PATCH_IF FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~ BEGIN
-			PATCH_IF FILE_CONTAINS_EVALUATED (~%scgeneral%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-		END
-		PATCH_IF FILE_EXISTS_IN_GAME ~%scdefault%.bcs~ BEGIN
-			PATCH_IF FILE_CONTAINS_EVALUATED (~%scdefault%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-		END
-		PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%scoverride%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%scoverride%.bcs~ ~LOBfixed~)) BEGIN
-			INNER_ACTION BEGIN EXTEND_TOP ~%scoverride%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-		END
-		PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%scclass%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%scclass%.bcs~ ~LOBfixed~)) BEGIN
-			INNER_ACTION BEGIN EXTEND_TOP ~%scclass%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-		END
-		PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%scrace%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%scrace%.bcs~ ~LOBfixed~))  BEGIN
-			INNER_ACTION BEGIN EXTEND_TOP ~%scrace%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-		END
-		PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%scgeneral%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%scgeneral%.bcs~ ~LOBfixed~))  BEGIN
-			INNER_ACTION BEGIN EXTEND_TOP ~%scgeneral%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-		END
-		PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%scdefault%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%scdefault%.bcs~ ~LOBfixed~))  BEGIN
-			INNER_ACTION BEGIN EXTEND_TOP ~%scdefault%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-		END
-	END
-BUT_ONLY
-//遍历所有地图生物（排除队友），遍历其6个脚本，没动过就要添加
-COPY_EXISTING_REGEXP GLOB ~.*\.are~ ~override~
-	READ_LONG 0x0054 actoroffset
-	READ_SHORT 0x0058 actorcount
-	PATCH_IF actorcount > 0 BEGIN
-		FOR (actorindex = 0 ; actorindex < actorcount ; ++actorindex) BEGIN
-			SET credone = 0
-			READ_ASCII (0x0080 + actorindex * 0x110 + actoroffset) actorcre
-			READ_ASCII (0x0050 + actorindex * 0x110 + actoroffset) ascoverride
-			READ_ASCII (0x0058 + actorindex * 0x110 + actoroffset) ascgeneral
-			READ_ASCII (0x0060 + actorindex * 0x110 + actoroffset) ascclass
-			READ_ASCII (0x0068 + actorindex * 0x110 + actoroffset) ascrace
-			READ_ASCII (0x0070 + actorindex * 0x110 + actoroffset) ascdefault
-			READ_ASCII (0x0078 + actorindex * 0x110 + actoroffset) ascspecific
-			PATCH_IF (FILE_EXISTS_IN_GAME ~%actorcre%.cre~) & (NOT FILE_CONTAINS_EVALUATED (~SY#LOBfp.2da~ ~%actorcre%~)) BEGIN
-				//脚本名STRING_CONTAINS_REGEXP "[a-zA-Z0-9]"是1，表示脚本不包含正常字符，加上NOT才是正常字符。再NOT STRING_EQUAL_CASE ~none~表示脚本存在
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascoverride%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascoverride%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascgeneral%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascgeneral%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascclass%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascclass%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascrace%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascrace%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascdefault%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascdefault%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF FILE_EXISTS_IN_GAME ~%ascspecific%.bcs~ BEGIN
-					PATCH_IF FILE_CONTAINS_EVALUATED (~%ascspecific%.bcs~ ~LOBfixed~) BEGIN SET credone = 1 END
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascoverride%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascoverride%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascoverride%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascgeneral%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascgeneral%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascgeneral%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascclass%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascclass%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascclass%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascrace%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascrace%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascrace%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascdefault%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascdefault%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascdefault%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-				PATCH_IF (credone != 1) & (FILE_EXISTS_IN_GAME ~%ascspecific%.bcs~) & (NOT FILE_CONTAINS_EVALUATED (~%ascspecific%.bcs~ ~LOBfixed~)) BEGIN
-					INNER_ACTION BEGIN EXTEND_TOP ~%ascspecific%.bcs~ ~%MOD_FOLDER%/baf/fix.baf~ END SET credone = 1
-				END
-			END
-		END
-	END
-BUT_ONLY
-*/
 //控制spl，根据职业使用SY#LOBfA-M.spl修正豁免
 COPY ~%MOD_FOLDER%/spl/SY#LOBf0.spl~ ~override~	//判断职业，把豁免修成正常值
 
@@ -578,7 +395,7 @@ BUT_ONLY
 
 BEGIN @2
 REQUIRE_PREDICATE FILE_EXISTS_IN_GAME ~SY#LOBf0.spl~ @3
-COPY_EXISTING_REGEXP GLOB ~.*\.bcs~ ~override~
+COPY_EXISTING_REGEXP GLOB ~.*\.bcs$~ ~override~
 	R_B_B ~%MOD_FOLDER%/baf/fix.baf~ ~%MOD_FOLDER%/baf/fix1.baf~ ON_MISMATCH END
 BUT_ONLY
 

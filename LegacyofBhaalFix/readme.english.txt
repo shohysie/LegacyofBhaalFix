@@ -14,6 +14,10 @@ Those amendment excludes all members who can join the party. There may be a smal
 
 History
 
+v0.8 completely reworked the detection logic during installation, using the binary commands in the compiled script as the basis, making it more accurate and eliminating inexplicable installation failures.
+
+v0.7 Added EEex compatibility. Resolved an installation conflict with other EEex-dependent MODs.
+
 v0.6 Modify file prefixes to ensure compatibility, and limit Saving Throw adjustments to combat scripts for faster installation.
 
 v0.5 Fixed the problem that modifications of teammates still exist after they join your party.
